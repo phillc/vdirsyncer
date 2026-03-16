@@ -281,3 +281,109 @@ def test_implicit_create_only(read_config):
     assert not errors
     pair = c.pairs["my_pair"]
     assert pair.implicit == "create"
+
+
+def test_url_like_value_preserved_in_fetch(read_config):
+    """Regression: op:// (and similar ://) URLs must not be mangled by configparser."""
+    _errors, c = read_config(
+        """
+        [general]
+        status_path = "/tmp/status/"
+
+        [storage mycal]
+        type = "caldav"
+        url = "https://example.com/dav/"
+        password.fetch = ["command", "op", "read", "op://cal/CAL_PASSWORD/credential"]
+        """
+    )
+
+    storage = c.storages["mycal"]
+    assert storage["password.fetch"] == [
+        "command",
+        "op",
+        "read",
+        "op://cal/CAL_PASSWORD/credential",
+    ], "op:// must not be collapsed to op:/ during config parsing"
+
+
+def test_url_like_value_preserved_in_url_option(read_config):
+    """Regression: https:// URLs in storage options must survive config parsing intact."""
+    _errors, c = read_config(
+        """
+        [general]
+        status_path = "/tmp/status/"
+
+        [storage mycarddav]
+        type = "carddav"
+        url = "https://dav.example.com/addressbooks/"
+        """
+    )
+
+    assert c.storages["mycarddav"]["url"] == "https://dav.example.com/addressbooks/"
+
+
+def test_various_url_schemes_preserved(read_config):
+    """Regression: multiple ://-containing strings must all survive config parsing."""
+    _errors, c = read_config(
+        """
+        [general]
+        status_path = "/tmp/status/"
+
+        [storage mystorage]
+        type = "caldav"
+        url = "https://cal.example.org/calendars/user/"
+        username = "user@example.org"
+        password.fetch = ["command", "myhelper", "caldav://vault/item/field"]
+        """
+    )
+
+    storage = c.storages["mystorage"]
+    assert storage["url"] == "https://cal.example.org/calendars/user/"
+    fetch = storage["password.fetch"]
+    assert fetch[2] == "caldav://vault/item/field", (
+        "A ://-containing string in password.fetch must not be mangled"
+    )
+
+
+def test_inline_comment_not_stripped(read_config):
+    """With inline_comment_prefixes=(), a '#' or ';' inside a JSON string value
+    must NOT be treated as a comment and must be preserved verbatim."""
+    _errors, c = read_config(
+        r"""
+        [general]
+        status_path = "/tmp/status/"
+
+        [storage mystorage]
+        type = "filesystem"
+        path = "/tmp/contacts/"
+        fileext = ".vcf"
+        note = "value with # hash"
+        cmd.fetch = ["shell", "echo hello; echo world"]
+        """
+    )
+
+    storage = c.storages["mystorage"]
+    assert storage["note"] == "value with # hash", (
+        "# inside a JSON string must not be treated as an inline comment"
+    )
+    assert storage["cmd.fetch"] == ["shell", "echo hello; echo world"], (
+        "; inside a JSON string must not be treated as an inline comment"
+    )
+
+
+def test_no_interpolation_in_values(read_config):
+    """Values containing % must not trigger configparser interpolation errors."""
+    _errors, c = read_config(
+        """
+        [general]
+        status_path = "/tmp/status/"
+
+        [storage mystorage]
+        type = "filesystem"
+        path = "/tmp/contacts/"
+        fileext = ".vcf"
+        note = "100% done"
+        """
+    )
+
+    assert c.storages["mystorage"]["note"] == "100% done"

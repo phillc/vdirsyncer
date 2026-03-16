@@ -107,7 +107,10 @@ def _validate_implicit_param(implicit):
 class _ConfigReader:
     def __init__(self, f: IO[Any]):
         self._file: IO[Any] = f
-        self._parser = c = RawConfigParser()
+        self._parser = c = RawConfigParser(
+            interpolation=None,
+            inline_comment_prefixes=(),
+        )
         c.read_file(f)
         self._seen_names: set = set()
 
